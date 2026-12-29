@@ -1,6 +1,8 @@
 """Deterministic source inventory and text extraction for agent workflows."""
 
+import hashlib
 import json
+import os
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
@@ -12,16 +14,22 @@ SKIP_DIRS = {".git", ".idea", ".vscode", "__pycache__", "build", "dist", "node_m
 MAX_EXCERPT_CHARS = 12000
 
 
-def discover_files(inputs):
+def discover_files(inputs, output_dir=None):
     files = []
     seen = set()
     for raw in inputs:
         path = Path(raw).expanduser().resolve()
+        nested_output = output_dir and path in output_dir.parents
         candidates = [path] if path.is_file() else path.rglob("*") if path.is_dir() else []
         for candidate in candidates:
-            if not candidate.is_file() or any(part in SKIP_DIRS for part in candidate.parts):
+            if not candidate.is_file() or any(part in SKIP_DIRS for part in candidate.relative_to(path).parts):
                 continue
-            key = str(candidate).lower()
+            candidate = candidate.resolve()
+            if nested_output and output_dir in candidate.parents:
+                continue
+            if candidate.parent == output_dir and candidate.name in {"source-manifest.json", "EVIDENCE_PACK.md"}:
+                continue
+            key = os.path.normcase(str(candidate))
             if key not in seen:
                 seen.add(key)
                 files.append(candidate)
@@ -56,7 +64,15 @@ def extract_text(path):
 def build_evidence_pack(inputs, output_dir):
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
-    files = discover_files(inputs)
+    files = discover_files(inputs, output_dir)
+    manifest_path = output_dir / "source-manifest.json"
+    # Keep IDs already used by existing routes, including legacy source_N IDs.
+    previous = {}
+    if manifest_path.is_file():
+        saved = json.loads(manifest_path.read_text(encoding="utf-8"))
+        previous = {Path(row["path"]): row["id"] for row in saved["sources"]}
+        if len(set(previous.values())) != len(previous):
+            raise ValueError("Duplicate source IDs in existing manifest")
     records = []
     markdown = [
         "# Evidence Pack",
@@ -66,8 +82,10 @@ def build_evidence_pack(inputs, output_dir):
         "",
     ]
 
-    for index, path in enumerate(files, start=1):
-        source_id = f"source_{index}"
+    for path in files:
+        # A new file inserted earlier in sort order must not renumber references.
+        identity = os.path.normcase(str(path)).encode("utf-8")
+        source_id = previous.get(path) or "source_" + hashlib.sha256(identity).hexdigest()[:16]
         text, extraction = extract_text(path)
         truncated = len(text) > MAX_EXCERPT_CHARS
         excerpt = text[:MAX_EXCERPT_CHARS]
@@ -108,7 +126,6 @@ def build_evidence_pack(inputs, output_dir):
         "source_count": len(records),
         "sources": records,
     }
-    manifest_path = output_dir / "source-manifest.json"
     evidence_path = output_dir / "EVIDENCE_PACK.md"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     evidence_path.write_text("\n".join(markdown).rstrip() + "\n", encoding="utf-8")

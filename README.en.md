@@ -95,6 +95,8 @@ trm templates
 trm init --template cn-three-column-research-framework --output work/tech-route.json
 ```
 
+Initialization stops if the route or requested quality report already exists. Use `--force` to replace those outputs. Existing `source.md` is preserved.
+
 The generated skeleton requires project content, domain context and verified source evidence before strict validation and final rendering. See the [template catalog](references/template-catalog.md).
 
 ### Template Example
