@@ -59,8 +59,17 @@ def command_init(args):
         )
     route = make_template_route(preset, template_id=args.template)
     output = Path(args.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
     source_path = output.parent / "source.md"
+    quality_path = output.with_name("QUALITY_REPORT.md")
+    targets = [output, quality_path] if args.quality_report else [output]
+    if len({p.resolve() for p in targets + [source_path]}) != len(targets) + 1:
+        raise SystemExit("Use separate paths for the route, source and quality report.")
+    for path in targets:
+        if path.is_symlink() or path.is_dir():
+            raise SystemExit(f"Expected a regular file path: {path}")
+        if path.exists() and not args.force:
+            raise SystemExit(f"Already exists: {path}. Choose another output or use --force.")
+    output.parent.mkdir(parents=True, exist_ok=True)
     if not source_path.exists():
         source_path.write_text(
             "# Project source\n\n"
@@ -71,10 +80,12 @@ def command_init(args):
     attach_source_hashes(route, output.parent)
     _errors, _warnings, report = validate(route, route_path=output.resolve())
     route["quality_report"] = report
-    output.write_text(json.dumps(route, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    mode = "w" if args.force else "x"
+    with output.open(mode, encoding="utf-8") as handle:
+        handle.write(json.dumps(route, ensure_ascii=False, indent=2) + "\n")
     if args.quality_report:
-        quality_path = output.with_name("QUALITY_REPORT.md")
-        quality_path.write_text(render_quality_report_markdown(report), encoding="utf-8")
+        with quality_path.open(mode, encoding="utf-8") as handle:
+            handle.write(render_quality_report_markdown(report))
     print(f"Wrote {output}")
     print(f"Wrote {source_path}")
     return 0
@@ -160,6 +171,7 @@ def build_parser():
     )
     init_parser.add_argument("--output", default="tech-route.json")
     init_parser.add_argument("--quality-report", action="store_true")
+    init_parser.add_argument("--force", action="store_true", help="Replace existing route and requested quality report.")
     init_parser.set_defaults(func=command_init)
 
     templates_parser = sub.add_parser("templates", help="List reusable structural templates.")

@@ -99,6 +99,8 @@ trm templates
 trm init --template cn-three-column-research-framework --output work/tech-route.json
 ```
 
+初始化遇到同名路线图或待生成的质量报告时会停止。确认需要覆盖时再加 `--force`。已有的 `source.md` 会保留。
+
 初始模板是待填写的骨架。补充领域信息、项目内容和来源证据，执行严格校验后，再输出所需格式。详见 [模板目录](references/template-catalog.md)。
 
 ### 模板套用示例
